@@ -173,7 +173,7 @@ footer{border-top:1px solid var(--line);padding:1.6rem 0 2.6rem;color:var(--ink2
 footer .wrap{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
 
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:50;display:grid;gap:.5rem}
-.toast{background:var(--ink);color:#fff;padding:.7rem 1.1rem;border-radius:var(--r);box-shadow:0 10px 30px rgba(10,15,31,.3);font-weight:600;font-size:.9rem;border-left:4px solid var(--blue)}
+.toast{background:var(--ink);color:#fff;padding:.7rem 1.1rem;border-radius:var(--r);box-shadow:0 10px 30px rgba(10,15,31,.3);font-weight:600;font-size:.9rem;border:1px solid var(--blue)}
 .toast.bad{border-color:var(--bad)} .toast.ok{border-color:var(--ok)}
 
 /* ───── panel ───── */
