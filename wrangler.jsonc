@@ -13,6 +13,7 @@
     { "binding": "DB", "database_name": "grand-senora-speedway", "database_id": "6af118b4-0475-40b5-b403-2d7402883f5e", "migrations_dir": "migrations" }
   ],
   "vars": {
+    "PUBLIC_URL": "https://grand-senora-speedway.vercel.app",
     "DISCORD_CLIENT_ID": "1583870223830745275",
     "DISCORD_GUILD_ID": "1425784680850128898",
     "ROLE_JEFE": "1556068400629817435",
