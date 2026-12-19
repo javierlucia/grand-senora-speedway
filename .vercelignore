@@ -1,0 +1,8 @@
+node_modules
+.wrangler
+.dev.vars
+src
+migrations
+wrangler.jsonc
+package*.json
+logo.png

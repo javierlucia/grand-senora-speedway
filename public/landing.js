@@ -1,0 +1,78 @@
+import { h, api, fmtLap, fmtDate, carImg, me, userChip } from './common.js';
+import { ticketForm, ticketList } from './tickets.js';
+
+const $ = (s) => document.querySelector(s);
+let session = { user: null };
+
+function renderStatus(d) {
+  const el = $('#status');
+  el.className = 'pill ' + (d.open ? 'open' : 'closed');
+  el.querySelector('span').textContent = d.open
+    ? `Abierto ahora · ${d.onDuty.length} ${d.onDuty.length === 1 ? 'persona' : 'personas'} de turno`
+    : 'Cerrado ahora';
+}
+
+function renderBoard(rows) {
+  $('#board').replaceChildren(...(rows.length
+    ? rows.map((r) => h('li', {}, h('span', { class: 'who' }, r.driver, h('small', {}, r.car)), h('span', { class: 'time' }, fmtLap(r.time_ms))))
+    : [h('li', { style: 'display:block;color:var(--muted)' }, 'Todavía no hay tiempos.')]));
+}
+
+function renderCars(cars) {
+  $('#cars').replaceChildren(...(cars.length ? cars.map((c) => {
+    const avail = c.quantity - c.broken;
+    const src = carImg(c);
+    return h('article', { class: 'car' },
+      h('div', { class: 'ph' }, src ? h('img', { src, alt: c.name, loading: 'lazy', onerror: (e) => e.target.replaceWith(c.name.slice(0, 3)) }) : c.name.slice(0, 3)),
+      h('div', { class: 'bd' },
+        h('div', { class: 'nm' }, c.name),
+        h('div', { class: 'rec' }, h('span', { class: 'time' }, fmtLap(c.best_ms)), c.best_driver ? h('span', { class: 'muted' }, c.best_driver) : h('span', { class: 'muted' }, 'sin tiempo')),
+        h('div', { class: 'row' },
+          h('span', { class: 'tag ' + (avail === 0 ? 'bad' : c.broken ? 'warn' : '') }, avail === 0 ? 'Sin unidades' : `${avail} de ${c.quantity} libres`),
+          c.broken ? h('span', { class: 'tag warn' }, `${c.broken} en reparación`) : null)));
+  }) : [h('div', { class: 'empty' }, 'Aún no hay coches cargados.')]));
+}
+
+function renderEvents(events) {
+  $('#events').replaceChildren(...(events.length ? events.map((e) =>
+    h('article', { class: 'ev' },
+      e.has_poster ? h('img', { src: `/api/events/${e.id}/poster?v=${e.updated_at}`, alt: `Cartel de ${e.title}`, loading: 'lazy' }) : null,
+      h('div', { class: 'bd' },
+        h('span', { class: 'when' }, fmtDate(e.starts_at, true)),
+        h('h3', {}, e.title),
+        e.location ? h('span', { class: 'muted' }, e.location) : null,
+        e.description ? h('p', {}, e.description) : null)))
+    : [h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'No hay eventos programados ahora mismo. Vuelve pronto.')]));
+}
+
+async function renderTickets() {
+  const box = $('#tk');
+  if (!session.user) {
+    box.replaceChildren(h('div', { class: 'panelbox row', style: 'justify-content:space-between' },
+      h('span', {}, 'Para abrir un ticket necesitas entrar con tu cuenta de Discord.'),
+      h('a', { class: 'btn', href: '/auth/login' }, 'Entrar con Discord')));
+    return;
+  }
+  const load = async () => {
+    const { tickets } = await api('/api/tickets');
+    list.replaceChildren(ticketList(tickets, load));
+  };
+  const list = h('div');
+  box.replaceChildren(h('div', { class: 'tickets' },
+    h('div', { class: 'panelbox' }, h('h3', { style: 'margin-bottom:1rem' }, 'Nuevo ticket'), ticketForm(load)),
+    h('div', { class: 'panelbox' }, h('h3', { style: 'margin-bottom:1rem' }, 'Mis tickets'), list)));
+  await load();
+}
+
+async function loadPublic() {
+  const d = await api('/api/public');
+  renderStatus(d); renderBoard(d.board); renderCars(d.cars); renderEvents(d.events);
+}
+
+(async () => {
+  session = await me();
+  $('#user').replaceChildren(userChip(session.user, session.dev));
+  if (new URLSearchParams(location.search).get('error')) history.replaceState(null, '', '/');
+  await Promise.all([loadPublic(), renderTickets()]);
+  setInterval(() => document.hidden || loadPublic().catch(() => {}), 30000);
+})();
