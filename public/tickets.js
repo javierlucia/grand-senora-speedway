@@ -20,7 +20,7 @@ export async function openTicket(id, onChange) {
 
   const send = async () => {
     if (!box.value.trim()) return;
-    if (await act(() => api(`/api/tickets/${id}/messages`, { method: 'POST', body: { body: box.value } }))) { box.value = ''; load(true); }
+    if (await act(() => api(`/api/tickets/${id}/messages`, { method: 'POST', body: { body: box.value } }))) { box.value = ''; await load(true); body.scrollTop = body.scrollHeight; }
   };
   const toggle = (t) => async () => {
     if (await act(() => api('/api/tickets/' + id, { method: 'PATCH', body: { status: t.status === 'abierto' ? 'cerrado' : 'abierto' } }))) load(true);
@@ -55,6 +55,7 @@ export async function openTicket(id, onChange) {
   dlg.replaceChildren(head, body, foot);
   await load(true);
   dlg.showModal();
+  body.scrollTop = body.scrollHeight; // abre en el último mensaje (antes de mostrarse no hay altura que medir)
   poll = setInterval(() => { if (!document.hidden) load(false).catch(() => {}); }, 6000);
 }
 

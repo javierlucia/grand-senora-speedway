@@ -104,13 +104,14 @@ app.use('*', async (c, next) => {
         try {
           const m = await bot(c.env, 'GET', `/guilds/${c.env.DISCORD_GUILD_ID}/members/${u.id}`);
           u.discord_role = roleFromDiscord(c.env, m.roles);
-        } catch (e) { if (e.status === 404) u.discord_role = null; }
+          u.nick = m.nick || null;
+        } catch (e) { if (e.status === 404) { u.discord_role = null; u.nick = null; } }
         u.role_checked_at = now();
-        await run(c.env, 'UPDATE users SET discord_role=?, role_checked_at=? WHERE id=?', u.discord_role, u.role_checked_at, u.id);
+        await run(c.env, 'UPDATE users SET discord_role=?, nick=?, role_checked_at=? WHERE id=?', u.discord_role, u.nick ?? null, u.role_checked_at, u.id);
       }
       u.role = u.role_override ? (u.role_override === 'ninguno' ? null : u.role_override) : u.discord_role;
       u.level = u.role ? LEVEL[u.role] : 0;
-      u.display = u.name || u.username;
+      u.display = u.nick || u.name || u.username; // el apodo del servidor manda sobre el nombre de Discord
       c.set('user', u);
     }
   }
@@ -162,20 +163,20 @@ app.get('/auth/callback', async (c) => {
   const { access_token } = await tok.json();
   const auth = { Authorization: `Bearer ${access_token}` };
   const me = await (await fetch(`${DISCORD}/users/@me`, { headers: auth })).json();
-  let role = null;
+  let role = null, nick = null;
   const mr = await fetch(`${DISCORD}/users/@me/guilds/${c.env.DISCORD_GUILD_ID}/member`, { headers: auth });
-  if (mr.ok) role = roleFromDiscord(c.env, (await mr.json()).roles);
-  await upsertUser(c.env, { id: me.id, username: me.username, name: me.global_name, avatar: me.avatar, role });
+  if (mr.ok) { const m = await mr.json(); role = roleFromDiscord(c.env, m.roles); nick = m.nick || null; }
+  await upsertUser(c.env, { id: me.id, username: me.username, name: me.global_name, nick, avatar: me.avatar, role });
   return finishLogin(c, me.id, url.searchParams.get('next'));
 });
 
-async function upsertUser(env, { id, username, name, avatar, role }) {
+async function upsertUser(env, { id, username, name, nick, avatar, role }) {
   const t = now();
   await run(env,
-    `INSERT INTO users(id,username,name,avatar,discord_role,role_checked_at,created_at,last_login) VALUES(?,?,?,?,?,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET username=excluded.username,name=excluded.name,avatar=excluded.avatar,
+    `INSERT INTO users(id,username,name,nick,avatar,discord_role,role_checked_at,created_at,last_login) VALUES(?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET username=excluded.username,name=excluded.name,nick=excluded.nick,avatar=excluded.avatar,
        discord_role=excluded.discord_role,role_checked_at=excluded.role_checked_at,last_login=excluded.last_login`,
-    id, username, name || null, avatar || null, role, t, t, t);
+    id, username, name || null, nick || null, avatar || null, role, t, t, t);
 }
 
 async function finishLogin(c, uid, dest) {
@@ -203,7 +204,7 @@ app.post('/auth/logout', (c) => { setCookie(c, 'sid', '', 0); return c.json({ ok
 app.get('/api/me', (c) => c.json({ user: publicUser(c.get('user')), dev: c.env.DEV_MODE === 'true' && ['localhost', '127.0.0.1'].includes(new URL(c.req.url).hostname) }));
 
 async function onDuty(env) {
-  return all(env, `SELECT u.id, COALESCE(u.name,u.username) AS name, s.start_at FROM shifts s JOIN users u ON u.id=s.user_id
+  return all(env, `SELECT u.id, COALESCE(u.nick,u.name,u.username) AS name, s.start_at FROM shifts s JOIN users u ON u.id=s.user_id
                    WHERE s.end_at IS NULL AND s.start_at > ? ORDER BY s.start_at`, now() - STALE_SHIFT);
 }
 
@@ -339,7 +340,7 @@ function parseLap(v) {
 const fmtLap = (ms) => { const m = Math.floor(ms / 60000); const s = ((ms % 60000) / 1000).toFixed(3).replace('.', ','); return m ? `${m}:${s.padStart(6, '0')}` : s; };
 
 app.get('/api/laps', needEmp, async (c) => c.json({
-  laps: await all(c.env, `SELECT l.id,l.driver,l.time_ms,l.created_at,c.name AS car,COALESCE(u.name,u.username) AS by_name
+  laps: await all(c.env, `SELECT l.id,l.driver,l.time_ms,l.created_at,c.name AS car,COALESCE(u.nick,u.name,u.username) AS by_name
     FROM laps l JOIN cars c ON c.id=l.car_id LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 40`),
 }));
 
@@ -369,7 +370,7 @@ app.delete('/api/laps/:id', needEncargado, async (c) => {
 // ───────────── Inventario ─────────────
 app.get('/api/inventory', needEmp, async (c) => c.json({
   items: await all(c.env, 'SELECT id,name,category,qty FROM items ORDER BY category,name'),
-  moves: await all(c.env, `SELECT m.id,m.delta,m.note,m.created_at,i.name AS item,COALESCE(u.name,u.username) AS by_name
+  moves: await all(c.env, `SELECT m.id,m.delta,m.note,m.created_at,i.name AS item,COALESCE(u.nick,u.name,u.username) AS by_name
     FROM item_moves m JOIN items i ON i.id=m.item_id LEFT JOIN users u ON u.id=m.user_id ORDER BY m.id DESC LIMIT 30`),
 }));
 
@@ -488,9 +489,12 @@ async function syncTicket(env, t) {
 
 async function ensureDiscordUser(env, author) {
   if (await one(env, 'SELECT id FROM users WHERE id=?', author.id)) return;
-  let role = null;
-  try { role = roleFromDiscord(env, (await bot(env, 'GET', `/guilds/${env.DISCORD_GUILD_ID}/members/${author.id}`)).roles); } catch { /* no está en el servidor */ }
-  await upsertUser(env, { id: author.id, username: author.username, name: author.global_name, avatar: author.avatar, role });
+  let role = null, nick = null;
+  try {
+    const m = await bot(env, 'GET', `/guilds/${env.DISCORD_GUILD_ID}/members/${author.id}`);
+    role = roleFromDiscord(env, m.roles); nick = m.nick || null;
+  } catch { /* no está en el servidor */ }
+  await upsertUser(env, { id: author.id, username: author.username, name: author.global_name, nick, avatar: author.avatar, role });
 }
 
 async function syncOpenTickets(env) {
@@ -498,9 +502,11 @@ async function syncOpenTickets(env) {
   for (const t of rows) { try { await syncTicket(env, t); } catch (e) { console.error('sync', t.id, e.message); } }
 }
 
-async function relayToChannel(env, t, content) {
+// Lo que la web manda al canal va siempre como un embed pequeño
+const avatarUrl = (u) => (u?.avatar && /^\d+$/.test(u.id) ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : undefined);
+async function relayToChannel(env, t, embed) {
   if (!t.channel_id || !env.DISCORD_BOT_TOKEN) return null;
-  try { return await bot(env, 'POST', `/channels/${t.channel_id}/messages`, { content: content.slice(0, 2000), allowed_mentions: { parse: [] } }); }
+  try { return await bot(env, 'POST', `/channels/${t.channel_id}/messages`, { embeds: [embed], allowed_mentions: { parse: [] } }); }
   catch (e) { console.error('relay:', e.message); return null; }
 }
 
@@ -518,7 +524,7 @@ app.get('/api/tickets', needLogin, async (c) => {
   const u = c.get('user');
   const staff = u.level >= 1;
   const all_ = staff && c.req.query('all');
-  const rows = await all(c.env, `SELECT t.id,t.subject,t.status,t.category,t.created_at,t.updated_at,COALESCE(x.name,x.username) AS owner
+  const rows = await all(c.env, `SELECT t.id,t.subject,t.status,t.category,t.created_at,t.updated_at,COALESCE(x.nick,x.name,x.username) AS owner
       FROM tickets t JOIN users x ON x.id=t.user_id ${all_ ? '' : 'WHERE t.user_id=?'} ORDER BY (t.status='abierto') DESC, t.updated_at DESC LIMIT 100`,
     ...(all_ ? [] : [u.id]));
   return c.json({ tickets: rows });
@@ -526,7 +532,7 @@ app.get('/api/tickets', needLogin, async (c) => {
 
 async function ticketFor(c) {
   const u = c.get('user');
-  const t = await one(c.env, 'SELECT t.*,COALESCE(x.name,x.username) AS owner FROM tickets t JOIN users x ON x.id=t.user_id WHERE t.id=?', c.req.param('id'));
+  const t = await one(c.env, 'SELECT t.*,COALESCE(x.nick,x.name,x.username) AS owner FROM tickets t JOIN users x ON x.id=t.user_id WHERE t.id=?', c.req.param('id'));
   if (!t || (t.user_id !== u.id && u.level < 1)) return null;
   return t;
 }
@@ -537,7 +543,7 @@ app.get('/api/tickets/:id', needLogin, async (c) => {
   if (t.channel_id && t.status === 'abierto') {
     try { if (await syncTicket(c.env, t)) t = await ticketFor(c); } catch (e) { console.error('sync', e.message); }
   }
-  const messages = await all(c.env, `SELECT m.id,m.body,m.created_at,m.user_id,m.source,COALESCE(u.name,u.username) AS name,u.avatar,u.discord_role,u.role_override
+  const messages = await all(c.env, `SELECT m.id,m.body,m.created_at,m.user_id,m.source,COALESCE(u.nick,u.name,u.username) AS name,u.avatar,u.discord_role,u.role_override
       FROM ticket_messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.ticket_id=? ORDER BY m.created_at, m.id`, t.id);
   const { channel_id, last_msg_id, synced_at, ...ticket } = t;
   return c.json({
@@ -555,7 +561,12 @@ app.post('/api/tickets/:id/messages', needLogin, async (c) => {
   if (!body) return c.json({ error: 'Escribe un mensaje' }, 400);
   const r = await run(c.env, 'INSERT INTO ticket_messages(ticket_id,user_id,body,created_at,source) VALUES(?,?,?,?,?)', t.id, u.id, body, now(), 'web');
   await run(c.env, 'UPDATE tickets SET updated_at=? WHERE id=?', now(), t.id);
-  const sent = await relayToChannel(c.env, t, `**${u.display}**${u.level >= 1 ? ' · equipo' : ''} (web)\n${body}`);
+  const staff = u.level >= 1;
+  const sent = await relayToChannel(c.env, t, {
+    author: { name: `${u.display}${staff ? ' · equipo' : ''}`, icon_url: avatarUrl(u) },
+    description: body.slice(0, 2000), color: staff ? 0x1f7bff : 0xa6b1cf,
+    footer: { text: 'Enviado desde la web' }, timestamp: new Date().toISOString(),
+  });
   if (sent) await run(c.env, 'UPDATE ticket_messages SET discord_msg_id=? WHERE id=?', sent.id, r.meta.last_row_id);
   await log(c, 'tickets', `💬 **${u.display}** ha respondido en el ticket **#${t.id}** (${t.subject}).`);
   return c.json({ ok: true });
@@ -563,7 +574,10 @@ app.post('/api/tickets/:id/messages', needLogin, async (c) => {
 
 async function setTicketStatus(env, wait, t, status, who) {
   await run(env, 'UPDATE tickets SET status=?, updated_at=? WHERE id=?', status, now(), t.id);
-  await relayToChannel(env, t, status === 'cerrado' ? `🔒 **${who.display}** ha cerrado el ticket.` : `🔓 **${who.display}** ha reabierto el ticket.`);
+  await relayToChannel(env, t, {
+    description: status === 'cerrado' ? `🔒 **${who.display}** ha cerrado el ticket.` : `🔓 **${who.display}** ha reabierto el ticket.`,
+    color: status === 'cerrado' ? 0xff6b7d : 0x4be08f,
+  });
   await logTo(env, wait, 'tickets', `${status === 'cerrado' ? '🔒' : '🔓'} **${who.display}** ha ${status === 'cerrado' ? 'cerrado' : 'reabierto'} el ticket **#${t.id}** (${t.subject}).`, who);
 }
 
@@ -636,7 +650,7 @@ app.post('/discord/interactions', async (c) => {
     wait((async () => {
       let content;
       try {
-        await upsertUser(env, { id: du.id, username: du.username, name: du.global_name, avatar: du.avatar, role });
+        await upsertUser(env, { id: du.id, username: du.username, name: du.global_name, nick: it.member?.nick, avatar: du.avatar, role });
         const r = await openTicket(env, wait, who, { subject, body, category: cat, source: 'discord' });
         const site = siteOf(env);
         content = r.channel_id
@@ -772,7 +786,7 @@ app.delete('/api/admin/events/:id', needEncargado, async (c) => {
 
 // ───────────── Admin: personas y horas ─────────────
 app.get('/api/admin/users', needEncargado, async (c) => {
-  const rows = await all(c.env, `SELECT u.id,u.username,COALESCE(u.name,u.username) AS name,u.avatar,u.discord_role,u.role_override,u.last_login,
+  const rows = await all(c.env, `SELECT u.id,u.username,COALESCE(u.nick,u.name,u.username) AS name,u.avatar,u.discord_role,u.role_override,u.last_login,
       COALESCE((SELECT SUM(COALESCE(end_at,?) - start_at) FROM shifts s WHERE s.user_id=u.id AND s.start_at>=u.hours_since),0) + u.adjust_seconds AS seconds,
       EXISTS(SELECT 1 FROM shifts s WHERE s.user_id=u.id AND s.end_at IS NULL AND s.start_at>?) AS on_duty
     FROM users u WHERE u.discord_role IS NOT NULL OR u.role_override IS NOT NULL ORDER BY u.last_login DESC`, now(), now() - STALE_SHIFT);
@@ -782,7 +796,7 @@ app.get('/api/admin/users', needEncargado, async (c) => {
 app.patch('/api/admin/users/:id', needJefe, async (c) => {
   const v = str((await c.req.json()).role, 20);
   if (v && !(v in LEVEL)) return c.json({ error: 'Rol no válido' }, 400);
-  const u = await one(c.env, 'SELECT COALESCE(name,username) n FROM users WHERE id=?', c.req.param('id'));
+  const u = await one(c.env, 'SELECT COALESCE(nick,name,username) n FROM users WHERE id=?', c.req.param('id'));
   if (!u) return c.json({ error: 'No existe' }, 404);
   if (c.req.param('id') === c.get('user').id) return c.json({ error: 'No puedes cambiar tu propio rol' }, 400);
   await run(c.env, 'UPDATE users SET role_override=? WHERE id=?', v || null, c.req.param('id'));
@@ -792,7 +806,7 @@ app.patch('/api/admin/users/:id', needJefe, async (c) => {
 
 app.post('/api/admin/users/:id/hours', needJefe, async (c) => {
   const b = await c.req.json();
-  const u = await one(c.env, 'SELECT id,COALESCE(name,username) n FROM users WHERE id=?', c.req.param('id'));
+  const u = await one(c.env, 'SELECT id,COALESCE(nick,name,username) n FROM users WHERE id=?', c.req.param('id'));
   if (!u) return c.json({ error: 'No existe' }, 404);
   if (b.action === 'reset') {
     await run(c.env, 'UPDATE users SET hours_since=?, adjust_seconds=0 WHERE id=?', now(), u.id);
@@ -807,7 +821,7 @@ app.post('/api/admin/users/:id/hours', needJefe, async (c) => {
 });
 
 app.post('/api/admin/users/:id/endshift', needEncargado, async (c) => {
-  const u = await one(c.env, 'SELECT COALESCE(name,username) n FROM users WHERE id=?', c.req.param('id'));
+  const u = await one(c.env, 'SELECT COALESCE(nick,name,username) n FROM users WHERE id=?', c.req.param('id'));
   const r = await run(c.env, 'UPDATE shifts SET end_at=?, forced=1 WHERE user_id=? AND end_at IS NULL', now(), c.req.param('id'));
   if (!r.meta.changes) return c.json({ error: 'No tiene turno abierto' }, 400);
   await log(c, 'fichajes', `⛔ **${c.get('user').display}** ha cerrado a la fuerza el turno de **${u?.n}**.`);

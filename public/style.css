@@ -218,3 +218,8 @@ th{font:500 11px/1 var(--mono);color:var(--ink3);text-transform:uppercase;letter
 .lb .gap{font:400 12px/1 var(--mono);color:var(--ink3)}
 @media(max-width:640px){.lb .when{display:none}}
 @media(max-width:480px){.lb .gap{display:none}.lb .pos{width:2rem}}
+
+/* ticket: cabecera y pie fijos; solo la conversación hace scroll */
+dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+.dlg-h,.dlg-f{flex:none}
+.dlg-b{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
