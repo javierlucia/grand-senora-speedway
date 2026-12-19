@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Grand Señora Speedway</title>
 <meta name="description" content="Circuito de carreras. Alquila un coche, da vueltas y mira tu tiempo en el ranking.">
-<meta name="theme-color" content="#060a14">
+<meta name="theme-color" content="#f6f8fe">
 <link rel="icon" type="image/png" href="/img/logo-128.png">
-<link rel="preload" href="/fonts/barlow-condensed-800-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/azeret-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<div class="announce" id="announce" hidden></div>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/"><img src="/img/logo-128.png" alt="">Grand Señora Speedway</a>
+    <a class="brand" href="/"><img src="/img/logo-128.png" alt=""><span>grand señora speedway</span></a>
     <nav aria-label="Secciones"><a href="#tiempos">Tiempos</a><a href="#eventos">Eventos</a><a href="#tickets">Tickets</a></nav>
     <div id="user"></div>
   </div>
@@ -21,9 +22,9 @@
 
 <main>
   <section class="hero">
-    <div class="wrap">
+    <div class="wrap two">
       <div>
-        <span class="pill" id="status"><i class="dot"></i><span>Comprobando…</span></span>
+        <span class="pill" id="status"><i class="dot"></i><span>comprobando…</span></span>
         <h1>Grand Señora <em>Speedway</em></h1>
         <p>Circuito de carreras. Alquilas un coche, das vueltas y tu mejor tiempo entra en el ranking. Aquí ves quién manda en la pista, qué coches hay libres y qué evento viene.</p>
         <div class="cta">
@@ -33,15 +34,24 @@
       </div>
       <img class="logo" src="/img/logo-640.png" width="640" height="640" alt="Escudo de Grand Señora Speedway">
     </div>
+    <div class="wrap" style="padding-block:0 clamp(2.4rem,5vw,4rem);border-inline:0">
+      <div class="fig">
+        <div class="cap">[ fig. 1 — la flota ]</div>
+        <div class="in">
+          <div class="row2"><span>[ fig. 1a · coches del circuito ]</span><span id="fleet-live">— · live</span></div>
+          <div class="fleet" id="fleet"></div>
+          <div class="row2 foot"><div class="legend"><span><i></i>libre</span><span><i class="x"></i>averiado</span></div><span id="fleet-stats"></span></div>
+        </div>
+      </div>
+    </div>
   </section>
-  <div class="checker" aria-hidden="true"></div>
 
   <section class="block" id="tiempos">
     <div class="wrap">
-      <div class="sec-head"><div><h2>Tiempos por vuelta</h2><p>El récord de cada coche y los mejores pilotos del circuito.</p></div></div>
+      <div class="sec-head"><span class="idx">01 / tiempos</span><h2>Tiempos por vuelta</h2><p>El récord de cada coche y los mejores pilotos del circuito.</p></div>
       <div class="split">
         <div class="panelbox">
-          <h3 style="margin-bottom:.6rem">Top pilotos</h3>
+          <h3>Top pilotos</h3>
           <ol class="board" id="board"></ol>
         </div>
         <div class="cars" id="cars"></div>
@@ -49,23 +59,22 @@
     </div>
   </section>
 
-  <section class="block alt" id="eventos">
+  <section class="block" id="eventos">
     <div class="wrap">
-      <div class="sec-head"><div><h2>Próximos eventos</h2><p>Carreras, noches de pista y cualquier cosa que montemos.</p></div></div>
+      <div class="sec-head"><span class="idx">02 / eventos</span><h2>Próximos eventos</h2><p>Carreras, noches de pista y cualquier cosa que montemos.</p></div>
       <div class="events" id="events"></div>
     </div>
   </section>
 
   <section class="block" id="tickets">
     <div class="wrap">
-      <div class="sec-head"><div><h2>Tickets</h2><p>¿Una duda, una reserva, una queja? Abre un ticket y el equipo te responde aquí mismo.</p></div></div>
+      <div class="sec-head"><span class="idx">03 / tickets</span><h2>Abre un ticket</h2><p>¿Una duda, una reserva, una queja? Abre un ticket y el equipo te responde aquí mismo.</p></div>
       <div id="tk"></div>
     </div>
   </section>
 </main>
 
-<div class="checker" aria-hidden="true"></div>
-<footer><div class="wrap"><span>© Grand Señora Speedway</span><span id="foot-note">Web del circuito</span></div></footer>
+<footer><div class="wrap"><span>© grand señora speedway</span><span>web del circuito</span></div></footer>
 <script type="module" src="/landing.js"></script>
 </body>
 </html>

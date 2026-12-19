@@ -71,7 +71,7 @@ export async function me() { return (await api('/api/me')); }
 export function userChip(user, dev) {
   if (!user) {
     return h('div', { class: 'userchip' },
-      h('a', { class: 'btn sm', href: '/auth/login' }, 'Entrar con Discord'),
+      h('a', { class: 'btn sm hi', href: '/auth/login' }, 'Entrar con Discord'),
       dev ? h('a', { class: 'btn sm ghost', href: '/auth/dev?role=jefe', title: 'Solo desarrollo' }, 'dev') : null);
   }
   return h('div', { class: 'userchip' },

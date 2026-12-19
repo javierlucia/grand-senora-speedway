@@ -8,14 +8,14 @@ function renderStatus(d) {
   const el = $('#status');
   el.className = 'pill ' + (d.open ? 'open' : 'closed');
   el.querySelector('span').textContent = d.open
-    ? `Abierto ahora · ${d.onDuty.length} ${d.onDuty.length === 1 ? 'persona' : 'personas'} de turno`
-    : 'Cerrado ahora';
+    ? `abierto ahora · ${d.onDuty.length} ${d.onDuty.length === 1 ? 'persona' : 'personas'} de turno`
+    : 'cerrado ahora';
 }
 
 function renderBoard(rows) {
   $('#board').replaceChildren(...(rows.length
     ? rows.map((r) => h('li', {}, h('span', { class: 'who' }, r.driver, h('small', {}, r.car)), h('span', { class: 'time' }, fmtLap(r.time_ms))))
-    : [h('li', { style: 'display:block;color:var(--muted)' }, 'Todavía no hay tiempos.')]));
+    : [h('li', { style: 'display:block;color:var(--ink2)' }, 'Todavía no hay tiempos.')]));
 }
 
 function renderCars(cars) {
@@ -26,7 +26,7 @@ function renderCars(cars) {
       h('div', { class: 'ph' }, src ? h('img', { src, alt: c.name, loading: 'lazy', onerror: (e) => e.target.replaceWith(c.name.slice(0, 3)) }) : c.name.slice(0, 3)),
       h('div', { class: 'bd' },
         h('div', { class: 'nm' }, c.name),
-        h('div', { class: 'rec' }, h('span', { class: 'time' }, fmtLap(c.best_ms)), c.best_driver ? h('span', { class: 'muted' }, c.best_driver) : h('span', { class: 'muted' }, 'sin tiempo')),
+        h('div', { class: 'rec' }, h('span', { class: 'time' }, fmtLap(c.best_ms)), h('span', { class: 'muted' }, c.best_driver || 'sin tiempo')),
         h('div', { class: 'row' },
           h('span', { class: 'tag ' + (avail === 0 ? 'bad' : c.broken ? 'warn' : '') }, avail === 0 ? 'Sin unidades' : `${avail} de ${c.quantity} libres`),
           c.broken ? h('span', { class: 'tag warn' }, `${c.broken} en reparación`) : null)));
@@ -64,9 +64,30 @@ async function renderTickets() {
   await load();
 }
 
+function renderFleet(cars) {
+  const free = cars.reduce((n, c) => n + c.quantity - c.broken, 0);
+  const total = cars.reduce((n, c) => n + c.quantity, 0);
+  const broken = total - free;
+  $('#fleet').replaceChildren(...(cars.length ? cars.map((c) =>
+    h('div', { class: 'fleet-row' }, h('b', {}, c.name),
+      h('div', { class: 'sq', role: 'img', 'aria-label': `${c.quantity - c.broken} libres de ${c.quantity}` },
+        Array.from({ length: Math.min(c.quantity, 80) }, (_, i) => h('i', { class: i < c.quantity - c.broken ? '' : 'x' })))))
+    : [h('div', { class: 'empty' }, 'Aún no hay coches cargados.')]));
+  $('#fleet-live').textContent = `${cars.length} ${cars.length === 1 ? 'modelo' : 'modelos'} · live`;
+  $('#fleet-stats').textContent = `${total} coches · ${free} libres · ${broken} averiados`;
+}
+
+function renderAnnounce(events) {
+  const el = $('#announce');
+  const e = events[0];
+  if (!e) { el.hidden = true; return; }
+  el.hidden = false;
+  el.replaceChildren('Próximo evento: ', h('a', { href: '#eventos' }, `${e.title} · ${fmtDate(e.starts_at, true)} →`));
+}
+
 async function loadPublic() {
   const d = await api('/api/public');
-  renderStatus(d); renderBoard(d.board); renderCars(d.cars); renderEvents(d.events);
+  renderStatus(d); renderFleet(d.cars); renderAnnounce(d.events); renderBoard(d.board); renderCars(d.cars); renderEvents(d.events);
 }
 
 (async () => {
