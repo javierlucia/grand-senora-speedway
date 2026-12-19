@@ -1,5 +1,6 @@
 import { h, api, act, toast, fmtLap, fmtDur, fmtDate, carImg, compressImage, me, userChip } from './common.js';
 import { ticketForm, ticketList } from './tickets.js';
+import { leaderboard } from './board.js';
 
 const root = document.getElementById('root');
 let user;
@@ -71,7 +72,9 @@ async function tabTiempos(main) {
   } },
     field('Coche', car, 'lap-car'), field('Piloto', driver, 'lap-driver'), field('Tiempo de vuelta', time, 'lap-time'),
     h('button', { class: 'btn', type: 'submit', disabled: !cars.length }, 'Registrar tiempo'));
-  main.append(h('div', { class: 'split' },
+  const lb = leaderboard();
+  lb.update(cars);
+  main.append(h('div', { class: 'panelbox', style: 'margin-bottom:1.2rem' }, lb), h('div', { class: 'split' },
     h('div', { class: 'panelbox' }, h('h3', { style: 'margin-bottom:1rem' }, 'Nueva vuelta'), form),
     h('div', { class: 'panelbox' }, h('h3', { style: 'margin-bottom:.6rem' }, 'Últimos registros'),
       laps.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Piloto'), h('th', {}, 'Coche'), h('th', { class: 'num' }, 'Tiempo'), h('th', {}, 'Cuándo / quién'), user.level >= 4 ? h('th') : null)),

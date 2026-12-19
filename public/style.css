@@ -206,3 +206,15 @@ th{font:500 11px/1 var(--mono);color:var(--ink3);text-transform:uppercase;letter
 .thumb{width:64px;height:40px;object-fit:cover;border-radius:var(--r);background:var(--blue-l)}
 .gate{max-width:520px;margin:12vh auto;text-align:center;display:grid;gap:1rem;padding:0 16px;justify-items:center}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+/* clasificación con desplegable */
+.lb-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.8rem}
+.lb-head h3{margin:0}
+.lb-head select{width:auto;min-width:min(260px,100%);font:500 12.5px/1.2 var(--mono);padding:.55rem .75rem}
+.lb table td,.lb table th{padding:.6rem .5rem}
+.lb .pos{font:400 12px/1 var(--mono);color:var(--ink3);width:2.6rem}
+.lb .pos.first{color:var(--blue-d);font-weight:600}
+.lb .time{font-size:1rem}
+.lb .gap{font:400 12px/1 var(--mono);color:var(--ink3)}
+@media(max-width:640px){.lb .when{display:none}}
+@media(max-width:480px){.lb .gap{display:none}.lb .pos{width:2rem}}

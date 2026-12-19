@@ -225,6 +225,21 @@ app.get('/api/public', async (c) => {
   return c.json({ open: duty.length > 0, onDuty: duty.map((d) => d.name), cars, board, events });
 });
 
+// Clasificación: mejor tiempo de cada piloto. Sin ?car= es la general (todos los coches); con ?car=ID, la de ese coche.
+app.get('/api/leaderboard', async (c) => {
+  const car = int(c.req.query('car'));
+  const rows = car
+    ? await all(c.env, `SELECT driver, time_ms, created_at FROM (
+          SELECT driver, time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY lower(driver) ORDER BY time_ms, id) AS rn FROM laps WHERE car_id=?
+        ) WHERE rn=1 ORDER BY time_ms LIMIT 25`, car)
+    : await all(c.env, `SELECT driver, time_ms, created_at, car FROM (
+          SELECT l.driver, l.time_ms, l.created_at, c.name AS car, ROW_NUMBER() OVER (PARTITION BY lower(l.driver) ORDER BY l.time_ms, l.id) AS rn
+          FROM laps l JOIN cars c ON c.id=l.car_id
+        ) WHERE rn=1 ORDER BY time_ms LIMIT 25`);
+  c.header('Cache-Control', 'public, max-age=10');
+  return c.json({ rows });
+});
+
 function blobResponse(row, field, typeField) {
   if (!row || !row[field]) return new Response('No encontrado', { status: 404 });
   const bin = atob(row[field]);

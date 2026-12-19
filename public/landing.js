@@ -1,5 +1,6 @@
 import { h, api, fmtLap, fmtDate, carImg, me, userChip } from './common.js';
 import { ticketForm, ticketList } from './tickets.js';
+import { leaderboard } from './board.js';
 
 const $ = (s) => document.querySelector(s);
 let session = { user: null };
@@ -12,11 +13,8 @@ function renderStatus(d) {
     : 'cerrado ahora';
 }
 
-function renderBoard(rows) {
-  $('#board').replaceChildren(...(rows.length
-    ? rows.map((r) => h('li', {}, h('span', { class: 'who' }, r.driver, h('small', {}, r.car)), h('span', { class: 'time' }, fmtLap(r.time_ms))))
-    : [h('li', { style: 'display:block;color:var(--ink2)' }, 'Todavía no hay tiempos.')]));
-}
+const lb = leaderboard();
+$('#lb').append(lb);
 
 function renderCars(cars) {
   $('#cars').replaceChildren(...(cars.length ? cars.map((c) => {
@@ -87,7 +85,7 @@ function renderAnnounce(events) {
 
 async function loadPublic() {
   const d = await api('/api/public');
-  renderStatus(d); renderFleet(d.cars); renderAnnounce(d.events); renderBoard(d.board); renderCars(d.cars); renderEvents(d.events);
+  renderStatus(d); renderFleet(d.cars); renderAnnounce(d.events); lb.update(d.cars); renderCars(d.cars); renderEvents(d.events);
 }
 
 (async () => {
