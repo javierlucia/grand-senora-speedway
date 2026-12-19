@@ -57,7 +57,7 @@ function setCookie(c, name, value, maxAge) {
 // ───────────── Discord (bot) ─────────────
 async function bot(env, method, path, body) {
   if (!env.DISCORD_BOT_TOKEN) throw new Error('Falta DISCORD_BOT_TOKEN');
-  const r = await fetch(DISCORD + path, {
+  const r = await fetch((env.DISCORD_API || DISCORD) + path, {
     method,
     headers: { Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -83,10 +83,11 @@ async function sendLog(env, category, message, userName) {
   } catch (e) { console.error('log discord:', e.message); }
 }
 
-async function log(c, category, message, user = c.get('user')) {
-  await run(c.env, 'INSERT INTO logs(category,user_id,user_name,message,created_at) VALUES(?,?,?,?,?)', category, user?.id || null, user?.display || null, message, now());
-  c.executionCtx.waitUntil(sendLog(c.env, category, message, user?.display));
+async function logTo(env, wait, category, message, user) {
+  await run(env, 'INSERT INTO logs(category,user_id,user_name,message,created_at) VALUES(?,?,?,?,?)', category, user?.id || null, user?.display || null, message, now());
+  wait(sendLog(env, category, message, user?.display));
 }
+const log = (c, category, message, user = c.get('user')) => logTo(c.env, (p) => c.executionCtx.waitUntil(p), category, message, user);
 
 // ───────────── App ─────────────
 const app = new Hono();
@@ -372,30 +373,139 @@ app.post('/api/inventory/move', needEmp, async (c) => {
   return c.json({ ok: true });
 });
 
-// ───────────── Tickets ─────────────
+// ───────────── Tickets (web + canal privado de Discord) ─────────────
 const TICKET_STATES = ['abierto', 'cerrado'];
+const TICKET_CATS = {
+  soporte: { label: 'Soporte', emoji: '💬', desc: 'Dudas, incidencias o quejas.' },
+  reserva: { label: 'Reservas', emoji: '🏁', desc: 'Reservar pista, coches o plaza en un evento.' },
+};
+const discordApi = (env) => env.DISCORD_API || DISCORD;
+const siteOf = (env) => (env.PUBLIC_URL || '').replace(/\/+$/, '');
+const slug = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'usuario';
+const P_VIEW = 1 << 10, P_SEND = 1 << 11, P_EMBED = 1 << 14, P_HISTORY = 1 << 16;
+
+// Solo ven el canal: jefe, encargado, el bot y (si está en el servidor) quien abrió el ticket
+const channelOverwrites = (env, ownerId) => [
+  { id: env.DISCORD_GUILD_ID, type: 0, allow: '0', deny: String(P_VIEW) },
+  { id: env.ROLE_JEFE, type: 0, allow: String(P_VIEW | P_SEND | P_HISTORY), deny: '0' },
+  { id: env.ROLE_ENCARGADO, type: 0, allow: String(P_VIEW | P_SEND | P_HISTORY), deny: '0' },
+  { id: env.DISCORD_CLIENT_ID, type: 1, allow: String(P_VIEW | P_SEND | P_EMBED | P_HISTORY), deny: '0' },
+  ...(ownerId ? [{ id: ownerId, type: 1, allow: String(P_VIEW | P_SEND | P_HISTORY), deny: '0' }] : []),
+];
+
+async function ticketCategory(env, fresh) {
+  if (!fresh) {
+    const have = await one(env, "SELECT value FROM settings WHERE key='ticketcat'");
+    if (have) return have.value;
+  }
+  const cat = await bot(env, 'POST', `/guilds/${env.DISCORD_GUILD_ID}/channels`, { name: 'TICKETS', type: 4, permission_overwrites: channelOverwrites(env, null) });
+  await run(env, "INSERT INTO settings(key,value) VALUES('ticketcat',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", cat.id);
+  return cat.id;
+}
+
+async function createTicketChannel(env, t, owner) {
+  if (!env.DISCORD_BOT_TOKEN) return null;
+  const cat = TICKET_CATS[t.category] || TICKET_CATS.soporte;
+  const name = `${t.category}-${String(t.id).padStart(4, '0')}-${slug(owner.display)}`;
+  const make = async (withOwner, fresh) => bot(env, 'POST', `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+    name, type: 0, parent_id: await ticketCategory(env, fresh), topic: `Ticket #${t.id} · ${t.subject}`.slice(0, 1000),
+    permission_overwrites: channelOverwrites(env, withOwner ? owner.id : null),
+  });
+  let ch, ownerIn = true;
+  try { ch = await make(true, false); }
+  catch {
+    ownerIn = false; // puede que la persona no esté en el servidor, o que la categoría ya no exista
+    try { ch = await make(false, false); } catch { ch = await make(false, true); }
+  }
+  await run(env, 'UPDATE tickets SET channel_id=? WHERE id=?', ch.id, t.id);
+  const site = siteOf(env);
+  const msg = await bot(env, 'POST', `/channels/${ch.id}/messages`, {
+    content: `${ownerIn ? `<@${owner.id}> ` : ''}<@&${env.ROLE_ENCARGADO}> <@&${env.ROLE_JEFE}>`,
+    allowed_mentions: { users: ownerIn ? [owner.id] : [], roles: [env.ROLE_ENCARGADO, env.ROLE_JEFE] },
+    embeds: [{
+      title: `${cat.emoji} Ticket #${t.id} · ${t.subject}`.slice(0, 256), description: t.body.slice(0, 3500), color: 0x1f7bff,
+      fields: [{ name: 'Abierto por', value: owner.display, inline: true }, { name: 'Tipo', value: cat.label, inline: true }, { name: 'Desde', value: t.source === 'discord' ? 'Discord' : 'La web', inline: true }],
+      footer: { text: `Escribe aquí o responde desde ${site || 'la web'}: la conversación va en los dos sitios.` },
+    }],
+    components: [{ type: 1, components: [{ type: 2, style: 4, label: 'Cerrar ticket', emoji: { name: '🔒' }, custom_id: `ticket:close:${t.id}` }] }],
+  });
+  await run(env, 'UPDATE tickets SET last_msg_id=?, synced_at=? WHERE id=?', msg.id, now(), t.id);
+  return ch.id;
+}
+
+// Crea el ticket, su primer mensaje y el canal de Discord. Lo usan la web y los botones de Discord.
+async function openTicket(env, wait, owner, { subject, body, category, source }) {
+  if (!TICKET_CATS[category]) category = 'soporte';
+  const open = await one(env, "SELECT COUNT(*) n FROM tickets WHERE user_id=? AND status='abierto'", owner.id);
+  if (open.n >= 5) throw new HttpErr('Ya tienes 5 tickets abiertos');
+  const t = now();
+  const r = await run(env, 'INSERT INTO tickets(user_id,subject,category,created_at,updated_at) VALUES(?,?,?,?,?)', owner.id, subject, category, t, t);
+  const id = r.meta.last_row_id;
+  await run(env, 'INSERT INTO ticket_messages(ticket_id,user_id,body,created_at,source) VALUES(?,?,?,?,?)', id, owner.id, body, t, source);
+  let channel_id = null;
+  try { channel_id = await createTicketChannel(env, { id, subject, category, body, source }, owner); }
+  catch (e) { console.error('canal de ticket:', e.message); }
+  await logTo(env, wait, 'tickets', `🎫 Nuevo ticket **#${id}** (${TICKET_CATS[category].label}) de **${owner.display}**: ${subject}${channel_id ? ` → <#${channel_id}>` : ''}`, owner);
+  return { id, channel_id };
+}
+
+// Trae a la web los mensajes nuevos escritos en el canal de Discord
+async function syncTicket(env, t) {
+  if (!t.channel_id || !env.DISCORD_BOT_TOKEN) return 0;
+  const msgs = await bot(env, 'GET', `/channels/${t.channel_id}/messages?limit=100&after=${t.last_msg_id || '0'}`);
+  if (!msgs.length) { await run(env, 'UPDATE tickets SET synced_at=? WHERE id=?', now(), t.id); return 0; }
+  msgs.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+  let added = 0;
+  for (const m of msgs) {
+    if (m.author.bot || (m.type !== 0 && m.type !== 19)) continue;
+    let body = (m.content || '').trim();
+    for (const a of m.attachments || []) body += `${body ? '\n' : ''}📎 ${a.url}`;
+    body = body.slice(0, 2000);
+    if (!body) continue;
+    await ensureDiscordUser(env, m.author);
+    const r = await run(env, 'INSERT OR IGNORE INTO ticket_messages(ticket_id,user_id,body,created_at,discord_msg_id,source) VALUES(?,?,?,?,?,?)',
+      t.id, m.author.id, body, Math.floor(Date.parse(m.timestamp) / 1000) || now(), m.id, 'discord');
+    added += r.meta.changes;
+  }
+  await run(env, 'UPDATE tickets SET last_msg_id=?, synced_at=?, updated_at=CASE WHEN ?>0 THEN ? ELSE updated_at END WHERE id=?', msgs[msgs.length - 1].id, now(), added, now(), t.id);
+  return added;
+}
+
+async function ensureDiscordUser(env, author) {
+  if (await one(env, 'SELECT id FROM users WHERE id=?', author.id)) return;
+  let role = null;
+  try { role = roleFromDiscord(env, (await bot(env, 'GET', `/guilds/${env.DISCORD_GUILD_ID}/members/${author.id}`)).roles); } catch { /* no está en el servidor */ }
+  await upsertUser(env, { id: author.id, username: author.username, name: author.global_name, avatar: author.avatar, role });
+}
+
+async function syncOpenTickets(env) {
+  const rows = await all(env, "SELECT * FROM tickets WHERE status='abierto' AND channel_id IS NOT NULL ORDER BY synced_at LIMIT 8");
+  for (const t of rows) { try { await syncTicket(env, t); } catch (e) { console.error('sync', t.id, e.message); } }
+}
+
+async function relayToChannel(env, t, content) {
+  if (!t.channel_id || !env.DISCORD_BOT_TOKEN) return null;
+  try { return await bot(env, 'POST', `/channels/${t.channel_id}/messages`, { content: content.slice(0, 2000), allowed_mentions: { parse: [] } }); }
+  catch (e) { console.error('relay:', e.message); return null; }
+}
+
+const channelUrl = (env, id) => `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${id}`;
 
 app.post('/api/tickets', needLogin, async (c) => {
-  const u = c.get('user');
   const b = await c.req.json();
   const subject = str(b.subject, 100), body = str(b.body, 2000);
   if (!subject || !body) return c.json({ error: 'Rellena asunto y mensaje' }, 400);
-  const open = await one(c.env, "SELECT COUNT(*) n FROM tickets WHERE user_id=? AND status='abierto'", u.id);
-  if (open.n >= 5) return c.json({ error: 'Ya tienes 5 tickets abiertos' }, 429);
-  const t = now();
-  const r = await run(c.env, 'INSERT INTO tickets(user_id,subject,created_at,updated_at) VALUES(?,?,?,?)', u.id, subject, t, t);
-  const id = r.meta.last_row_id;
-  await run(c.env, 'INSERT INTO ticket_messages(ticket_id,user_id,body,created_at) VALUES(?,?,?,?)', id, u.id, body, t);
-  await log(c, 'tickets', `🎫 Nuevo ticket **#${id}** de **${u.display}**: ${subject}`);
-  return c.json({ ok: true, id });
+  const r = await openTicket(c.env, (p) => c.executionCtx.waitUntil(p), c.get('user'), { subject, body, category: b.category, source: 'web' });
+  return c.json({ ok: true, id: r.id });
 });
 
 app.get('/api/tickets', needLogin, async (c) => {
   const u = c.get('user');
   const staff = u.level >= 1;
-  const rows = await all(c.env, `SELECT t.id,t.subject,t.status,t.created_at,t.updated_at,COALESCE(x.name,x.username) AS owner
-      FROM tickets t JOIN users x ON x.id=t.user_id ${staff && c.req.query('all') ? '' : 'WHERE t.user_id=?'} ORDER BY (t.status='abierto') DESC, t.updated_at DESC LIMIT 100`,
-    ...(staff && c.req.query('all') ? [] : [u.id]));
+  const all_ = staff && c.req.query('all');
+  const rows = await all(c.env, `SELECT t.id,t.subject,t.status,t.category,t.created_at,t.updated_at,COALESCE(x.name,x.username) AS owner
+      FROM tickets t JOIN users x ON x.id=t.user_id ${all_ ? '' : 'WHERE t.user_id=?'} ORDER BY (t.status='abierto') DESC, t.updated_at DESC LIMIT 100`,
+    ...(all_ ? [] : [u.id]));
   return c.json({ tickets: rows });
 });
 
@@ -407,11 +517,18 @@ async function ticketFor(c) {
 }
 
 app.get('/api/tickets/:id', needLogin, async (c) => {
-  const t = await ticketFor(c);
+  let t = await ticketFor(c);
   if (!t) return c.json({ error: 'No encontrado' }, 404);
-  const messages = await all(c.env, `SELECT m.id,m.body,m.created_at,m.user_id,COALESCE(u.name,u.username) AS name,u.avatar,u.discord_role,u.role_override
-      FROM ticket_messages m JOIN users u ON u.id=m.user_id WHERE m.ticket_id=? ORDER BY m.id`, t.id);
-  return c.json({ ticket: t, messages: messages.map((m) => ({ ...m, staff: !!(m.role_override ? m.role_override !== 'ninguno' : m.discord_role) , discord_role: undefined, role_override: undefined })) });
+  if (t.channel_id && t.status === 'abierto') {
+    try { if (await syncTicket(c.env, t)) t = await ticketFor(c); } catch (e) { console.error('sync', e.message); }
+  }
+  const messages = await all(c.env, `SELECT m.id,m.body,m.created_at,m.user_id,m.source,COALESCE(u.name,u.username) AS name,u.avatar,u.discord_role,u.role_override
+      FROM ticket_messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.ticket_id=? ORDER BY m.created_at, m.id`, t.id);
+  const { channel_id, last_msg_id, synced_at, ...ticket } = t;
+  return c.json({
+    ticket: { ...ticket, discord_url: channel_id ? channelUrl(c.env, channel_id) : null },
+    messages: messages.map((m) => ({ ...m, name: m.name || 'Usuario', staff: !!(m.role_override ? m.role_override !== 'ninguno' : m.discord_role), discord_role: undefined, role_override: undefined })),
+  });
 });
 
 app.post('/api/tickets/:id/messages', needLogin, async (c) => {
@@ -421,21 +538,106 @@ app.post('/api/tickets/:id/messages', needLogin, async (c) => {
   if (t.status === 'cerrado') return c.json({ error: 'El ticket está cerrado' }, 400);
   const body = str((await c.req.json()).body, 2000);
   if (!body) return c.json({ error: 'Escribe un mensaje' }, 400);
-  await run(c.env, 'INSERT INTO ticket_messages(ticket_id,user_id,body,created_at) VALUES(?,?,?,?)', t.id, u.id, body, now());
+  const r = await run(c.env, 'INSERT INTO ticket_messages(ticket_id,user_id,body,created_at,source) VALUES(?,?,?,?,?)', t.id, u.id, body, now(), 'web');
   await run(c.env, 'UPDATE tickets SET updated_at=? WHERE id=?', now(), t.id);
+  const sent = await relayToChannel(c.env, t, `**${u.display}**${u.level >= 1 ? ' · equipo' : ''} (web)\n${body}`);
+  if (sent) await run(c.env, 'UPDATE ticket_messages SET discord_msg_id=? WHERE id=?', sent.id, r.meta.last_row_id);
   await log(c, 'tickets', `💬 **${u.display}** ha respondido en el ticket **#${t.id}** (${t.subject}).`);
   return c.json({ ok: true });
 });
 
+async function setTicketStatus(env, wait, t, status, who) {
+  await run(env, 'UPDATE tickets SET status=?, updated_at=? WHERE id=?', status, now(), t.id);
+  await relayToChannel(env, t, status === 'cerrado' ? `🔒 **${who.display}** ha cerrado el ticket.` : `🔓 **${who.display}** ha reabierto el ticket.`);
+  await logTo(env, wait, 'tickets', `${status === 'cerrado' ? '🔒' : '🔓'} **${who.display}** ha ${status === 'cerrado' ? 'cerrado' : 'reabierto'} el ticket **#${t.id}** (${t.subject}).`, who);
+}
+
 app.patch('/api/tickets/:id', needLogin, async (c) => {
-  const u = c.get('user');
   const t = await ticketFor(c);
   if (!t) return c.json({ error: 'No encontrado' }, 404);
   const status = (await c.req.json()).status;
   if (!TICKET_STATES.includes(status)) return c.json({ error: 'Estado no válido' }, 400);
-  await run(c.env, 'UPDATE tickets SET status=?, updated_at=? WHERE id=?', status, now(), t.id);
-  await log(c, 'tickets', `${status === 'cerrado' ? '🔒' : '🔓'} **${u.display}** ha ${status === 'cerrado' ? 'cerrado' : 'reabierto'} el ticket **#${t.id}** (${t.subject}).`);
+  await setTicketStatus(c.env, (p) => c.executionCtx.waitUntil(p), t, status, c.get('user'));
   return c.json({ ok: true });
+});
+
+// ───────────── Discord: botones, formulario y cierre ─────────────
+function hexBytes(h) { return Uint8Array.from(h.match(/.{2}/g).map((b) => parseInt(b, 16))); }
+async function verifyDiscord(env, req, raw) {
+  const sig = req.headers.get('x-signature-ed25519'), ts = req.headers.get('x-signature-timestamp');
+  if (!sig || !ts || !env.DISCORD_PUBLIC_KEY) return false;
+  try {
+    const key = await crypto.subtle.importKey('raw', hexBytes(env.DISCORD_PUBLIC_KEY), { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify('Ed25519', key, hexBytes(sig), enc.encode(ts + raw));
+  } catch (e) { console.error('verify:', e.message); return false; }
+}
+
+const ticketModal = (cat) => ({
+  type: 9,
+  data: {
+    custom_id: `ticket:modal:${cat}`, title: `Nuevo ticket · ${TICKET_CATS[cat].label}`,
+    components: [
+      { type: 1, components: [{ type: 4, custom_id: 'subject', label: 'Asunto', style: 1, min_length: 3, max_length: 100, required: true }] },
+      { type: 1, components: [{ type: 4, custom_id: 'body', label: 'Cuéntanos qué necesitas', style: 2, min_length: 3, max_length: 1500, required: true }] },
+    ],
+  },
+});
+
+app.post('/discord/interactions', async (c) => {
+  const env = c.env;
+  const raw = await c.req.text();
+  if (!(await verifyDiscord(env, c.req.raw, raw))) return c.text('Firma no válida', 401);
+  const it = JSON.parse(raw);
+  if (it.type === 1) return c.json({ type: 1 });
+  const eph = (content) => c.json({ type: 4, data: { content, flags: 64 } });
+  const du = it.member?.user || it.user;
+  if (!du) return eph('No he podido identificarte.');
+  const wait = (p) => c.executionCtx.waitUntil(p);
+  const role = roleFromDiscord(env, it.member?.roles || []);
+  const who = { id: du.id, display: it.member?.nick || du.global_name || du.username };
+
+  if (it.type === 3) { // botón
+    const id = it.data.custom_id || '';
+    if (id.startsWith('ticket:new:')) {
+      const cat = id.slice('ticket:new:'.length);
+      return TICKET_CATS[cat] ? c.json(ticketModal(cat)) : eph('Botón desconocido.');
+    }
+    if (id.startsWith('ticket:close:')) {
+      const t = await one(env, 'SELECT * FROM tickets WHERE id=?', int(id.slice('ticket:close:'.length)));
+      if (!t) return eph('Ese ticket ya no existe.');
+      if (t.user_id !== du.id && (role ? LEVEL[role] : 0) < LEVEL.encargado) return eph('Solo quien lo abrió o un encargado puede cerrarlo.');
+      if (t.status === 'cerrado') return eph('Ese ticket ya está cerrado.');
+      await setTicketStatus(env, wait, t, 'cerrado', who);
+      return eph('Ticket cerrado. Puedes reabrirlo desde la web.');
+    }
+  }
+
+  if (it.type === 5 && (it.data.custom_id || '').startsWith('ticket:modal:')) { // formulario enviado
+    const cat = it.data.custom_id.slice('ticket:modal:'.length);
+    const v = {};
+    for (const row of it.data.components || []) for (const comp of row.components || []) v[comp.custom_id] = comp.value;
+    const subject = str(v.subject, 100), body = str(v.body, 2000);
+    if (!TICKET_CATS[cat] || !subject || !body) return eph('Faltan datos del ticket.');
+    wait((async () => {
+      let content;
+      try {
+        await upsertUser(env, { id: du.id, username: du.username, name: du.global_name, avatar: du.avatar, role });
+        const r = await openTicket(env, wait, who, { subject, body, category: cat, source: 'discord' });
+        const site = siteOf(env);
+        content = r.channel_id
+          ? `✅ Ticket **#${r.id}** creado: <#${r.channel_id}>\nTambién puedes seguirlo y responder desde ${site || 'la web'}.`
+          : `✅ Ticket **#${r.id}** creado, pero no he podido abrir el canal. Sigue la conversación en ${site || 'la web'}.`;
+      } catch (e) {
+        console.error('ticket discord:', e.message);
+        content = '❌ ' + (e instanceof HttpErr ? e.message : 'No he podido crear el ticket. Prueba desde la web.');
+      }
+      await fetch(`${discordApi(env)}/webhooks/${env.DISCORD_CLIENT_ID}/${it.token}/messages/@original`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }),
+      });
+    })());
+    return c.json({ type: 5, data: { flags: 64 } });
+  }
+  return eph('Acción no reconocida.');
 });
 
 // ───────────── Admin: coches ─────────────
@@ -642,4 +844,52 @@ app.post('/api/admin/discord/setup', needJefe, async (c) => {
   return c.json({ ok: true });
 });
 
-export default app;
+// Canales de texto del servidor (para elegir dónde publicar el panel de tickets)
+app.get('/api/admin/discord/channels', needJefe, async (c) => {
+  if (!c.env.DISCORD_BOT_TOKEN) return c.json({ error: 'Falta configurar el token del bot' }, 400);
+  try {
+    const chs = await bot(c.env, 'GET', `/guilds/${c.env.DISCORD_GUILD_ID}/channels`);
+    return c.json({ channels: chs.filter((x) => x.type === 0).sort((a, b) => a.position - b.position).map((x) => ({ id: x.id, name: x.name })) });
+  } catch (e) { return c.json({ error: 'Discord ha rechazado la petición: ' + e.message }, 502); }
+});
+
+// Publica el embed con los dos botones. channel_id = 'new' crea un canal público de solo lectura.
+app.post('/api/admin/discord/ticket-panel', needJefe, async (c) => {
+  const env = c.env;
+  if (!env.DISCORD_BOT_TOKEN) return c.json({ error: 'Falta configurar el token del bot' }, 400);
+  let channelId = str((await c.req.json()).channel_id, 30);
+  if (!channelId) return c.json({ error: 'Elige un canal' }, 400);
+  try {
+    if (channelId === 'new') {
+      channelId = (await bot(env, 'POST', `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+        name: 'abrir-ticket', type: 0, topic: 'Pulsa un botón para abrir un ticket con el equipo.',
+        permission_overwrites: [
+          { id: env.DISCORD_GUILD_ID, type: 0, allow: String(P_VIEW | P_HISTORY), deny: String(P_SEND) },
+          { id: env.DISCORD_CLIENT_ID, type: 1, allow: String(P_VIEW | P_SEND | P_EMBED | P_HISTORY), deny: '0' },
+        ],
+      })).id;
+    }
+    const site = siteOf(env);
+    const msg = await bot(env, 'POST', `/channels/${channelId}/messages`, {
+      embeds: [{
+        title: '🎫 Tickets · Grand Señora Speedway', color: 0x1f7bff,
+        description: `Pulsa un botón, rellena el formulario y se abrirá un **canal privado** solo para ti y el equipo (encargados y jefes).\n\nTambién puedes seguir el ticket y responder desde la web${site ? `: ${site}` : ''}. La conversación se ve igual en los dos sitios.`,
+        fields: Object.values(TICKET_CATS).map((k) => ({ name: `${k.emoji} ${k.label}`, value: k.desc, inline: true })),
+      }],
+      components: [{ type: 1, components: Object.entries(TICKET_CATS).map(([key, k], i) => ({ type: 2, style: i ? 2 : 1, label: k.label, emoji: { name: k.emoji }, custom_id: `ticket:new:${key}` })) }],
+    });
+    await run(env, "INSERT INTO settings(key,value) VALUES('ticketpanel',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", `${channelId}/${msg.id}`);
+  } catch (e) {
+    console.error(e);
+    return c.json({ error: 'Discord ha rechazado la petición: ' + e.message }, 502);
+  }
+  await log(c, 'admin', `🎫 **${c.get('user').display}** ha publicado el panel de tickets en <#${channelId}>.`);
+  return c.json({ ok: true, channel_id: channelId });
+});
+
+// ───────────── Cron: trae a la web lo escrito en Discord ─────────────
+export default {
+  fetch: app.fetch,
+  scheduled: (event, env, ctx) => { ctx.waitUntil(syncOpenTickets(env)); },
+};
+

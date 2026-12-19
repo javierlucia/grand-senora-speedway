@@ -7,14 +7,16 @@
     "binding": "ASSETS",
     "not_found_handling": "404-page",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/api/*", "/auth/*"]
+    "run_worker_first": ["/api/*", "/auth/*", "/discord/*"]
   },
+  "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "grand-senora-speedway", "database_id": "6af118b4-0475-40b5-b403-2d7402883f5e", "migrations_dir": "migrations" }
   ],
   "vars": {
     "PUBLIC_URL": "https://grand-senora-speedway.vercel.app",
     "DISCORD_CLIENT_ID": "1583870223830745275",
+    "DISCORD_PUBLIC_KEY": "5138d8ee2b80d0097a3c6a00d6d369863ee5cd9a3ffe228ad0ccf01686670c66",
     "DISCORD_GUILD_ID": "1425784680850128898",
     "ROLE_JEFE": "1556068400629817435",
     "ROLE_ENCARGADO": "1425784681189605382",

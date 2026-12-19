@@ -229,6 +229,17 @@ async function adminDiscord(box) {
     h('p', { class: 'muted', style: 'margin:0' }, 'La web escribe cada fichaje, movimiento de inventario, avería, tiempo, ticket y cambio de administración en canales privados de Discord que solo ven Jefe y Encargado.'),
     h('div', {}, h('span', { class: 'tag ' + (d.bot ? '' : 'bad') }, d.bot ? 'Bot conectado' : 'Falta el token del bot'), ' ', h('span', { class: 'tag ' + (have >= d.wanted.length ? '' : 'warn') }, `${have} de ${d.wanted.length} canales creados`)),
     h('button', { class: 'btn', disabled: !d.bot, onclick: async () => { if (await act(() => api('/api/admin/discord/setup', { method: 'POST' }), 'Canales listos')) render(); } }, have ? 'Crear los que falten' : 'Crear canales de logs')));
+  await ticketPanelCard(box, d.bot);
+}
+
+async function ticketPanelCard(box, hasBot) {
+  const sel = h('select', { id: 'tp-ch', disabled: !hasBot, 'aria-label': 'Canal donde publicar el panel' }, h('option', { value: 'new' }, '➕ Crear un canal #abrir-ticket (público, solo lectura)'));
+  if (hasBot) { try { (await api('/api/admin/discord/channels')).channels.forEach((c) => sel.append(h('option', { value: c.id }, '#' + c.name))); } catch (e) { toast(e.message, 'bad'); } }
+  box.append(h('div', { class: 'panelbox stack', style: 'max-width:640px;margin-top:1rem' },
+    h('h3', {}, 'Panel de tickets en Discord'),
+    h('p', { class: 'muted', style: 'margin:0' }, 'Publica un mensaje con dos botones (Soporte y Reservas). Quien pulse uno rellena un formulario y se abre un canal privado visible solo para esa persona, encargados y jefes. Lo que se escriba allí aparece en la web y viceversa.'),
+    h('div', { class: 'field' }, h('label', { for: 'tp-ch' }, 'Canal'), sel),
+    h('button', { class: 'btn', disabled: !hasBot, onclick: async () => { if (await act(() => api('/api/admin/discord/ticket-panel', { method: 'POST', body: { channel_id: sel.value } }), 'Panel publicado en Discord')) render(); } }, 'Publicar panel de tickets')));
 }
 
 async function tabAdmin(main) {
