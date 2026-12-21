@@ -53,13 +53,6 @@ function renderEvents(events) {
 
 $('#cars-more button').addEventListener('click', () => { carsShown += PAGE; renderCars(allCars); });
 
-async function renderConvenios() {
-  const { agreements } = await api('/api/agreements');
-  $('#conv-list').replaceChildren(...(agreements.length ? agreements.map((a) =>
-    h('article', { class: 'conv' }, h('h3', {}, a.name), a.description ? h('p', {}, a.description) : null))
-    : [h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'Todavía no hay convenios con locales. Vuelve pronto.')]));
-}
-
 async function renderTickets() {
   const box = $('#tk');
   if (!session.user) {
@@ -109,6 +102,6 @@ async function loadPublic() {
   session = await me();
   $('#user').replaceChildren(userChip(session.user, session.dev));
   if (new URLSearchParams(location.search).get('error')) history.replaceState(null, '', '/');
-  await Promise.all([loadPublic(), renderTickets(), renderConvenios().catch(() => {})]);
+  await Promise.all([loadPublic(), renderTickets()]);
   setInterval(() => document.hidden || loadPublic().catch(() => {}), 30000);
 })();

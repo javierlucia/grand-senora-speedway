@@ -243,8 +243,7 @@ app.get('/api/leaderboard', async (c) => {
 });
 
 // ───────────── Convenios ─────────────
-app.get('/api/agreements', async (c) => {
-  c.header('Cache-Control', 'public, max-age=15');
+app.get('/api/agreements', needEmp, async (c) => {
   return c.json({ agreements: await all(c.env, 'SELECT id,name,description FROM agreements ORDER BY name COLLATE NOCASE') });
 });
 app.post('/api/admin/agreements', needEncargado, async (c) => {

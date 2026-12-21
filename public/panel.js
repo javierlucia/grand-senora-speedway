@@ -224,6 +224,15 @@ async function adminPersonas(box) {
     h('p', { class: 'muted' }, 'Aparece aquí quien haya entrado alguna vez en la web con un rol del servidor. Un cambio de rol en Discord se refleja en unos minutos.')));
 }
 
+// ───────────── Convenios (solo equipo) ─────────────
+async function tabConvenios(main) {
+  const { agreements } = await api('/api/agreements');
+  main.append(...(agreements.length ? [h('div', { class: 'panelbox tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Local'), h('th', {}, 'Convenio'))),
+    h('tbody', {}, agreements.map((a) => h('tr', {}, h('td', {}, h('b', {}, a.name)), h('td', { class: 'muted' }, a.description || '—'))))))]
+    : [h('div', { class: 'empty' }, 'Todavía no hay convenios con locales.')]),
+    user.level >= 4 ? h('p', { class: 'muted' }, 'Se añaden y editan en Administración → Convenios.') : null);
+}
+
 async function adminConvenios(box) {
   const { agreements } = await api('/api/agreements');
   let editing = null;
@@ -296,7 +305,7 @@ async function tabLogs(main) {
 // ───────────── Estructura ─────────────
 const TABS = [
   ['fichaje', 'Fichaje', 1, tabFichaje], ['coches', 'Coches', 1, tabCoches], ['tiempos', 'Tiempos', 1, tabTiempos],
-  ['inventario', 'Inventario', 1, tabInventario], ['tickets', 'Tickets', 1, tabTickets],
+  ['inventario', 'Inventario', 1, tabInventario], ['convenios', 'Convenios', 1, tabConvenios], ['tickets', 'Tickets', 1, tabTickets],
   ['eventos', 'Eventos', 4, tabEventos], ['admin', 'Administración', 4, tabAdmin], ['logs', 'Registros', 4, tabLogs],
 ];
 
