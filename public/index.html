@@ -15,7 +15,7 @@
 <header class="top">
   <div class="wrap">
     <a class="brand" href="/"><img src="/img/logo-128.png" alt=""><span>grand señora speedway</span></a>
-    <nav aria-label="Secciones"><a href="#tiempos">Tiempos</a><a href="#eventos">Eventos</a><a href="#tickets">Tickets</a></nav>
+    <nav aria-label="Secciones"><a href="#tiempos">Tiempos</a><a href="#eventos">Eventos</a><a href="#convenios">Convenios</a><a href="#tickets">Tickets</a></nav>
     <div id="user"></div>
   </div>
 </header>
@@ -50,7 +50,9 @@
     <div class="wrap">
       <div class="sec-head"><span class="idx">01 / tiempos</span><h2>Tiempos por vuelta</h2><p>El récord de cada coche y los mejores pilotos del circuito.</p></div>
       <div class="panelbox" id="lb" style="margin-bottom:1.2rem"></div>
+      <div class="sub-head"><h3>Récord de cada coche</h3><span class="muted">De mejor a peor tiempo</span></div>
       <div class="cars" id="cars"></div>
+      <div class="more" id="cars-more" hidden><button class="btn ghost sm" type="button">Ver más</button></div>
     </div>
   </section>
 
@@ -61,9 +63,16 @@
     </div>
   </section>
 
+  <section class="block" id="convenios">
+    <div class="wrap">
+      <div class="sec-head"><span class="idx">03 / convenios</span><h2>Locales con convenio</h2><p>Los sitios con los que tenemos acuerdo. Enseña que vienes del circuito.</p></div>
+      <div class="convs" id="conv-list"></div>
+    </div>
+  </section>
+
   <section class="block" id="tickets">
     <div class="wrap">
-      <div class="sec-head"><span class="idx">03 / tickets</span><h2>Abre un ticket</h2><p>¿Una duda, una reserva, una queja? Abre un ticket y el equipo te responde aquí mismo.</p></div>
+      <div class="sec-head"><span class="idx">04 / tickets</span><h2>Abre un ticket</h2><p>¿Una duda, una reserva, una queja? Abre un ticket y el equipo te responde aquí mismo.</p></div>
       <div id="tk"></div>
     </div>
   </section>

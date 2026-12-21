@@ -224,6 +224,27 @@ async function adminPersonas(box) {
     h('p', { class: 'muted' }, 'Aparece aquí quien haya entrado alguna vez en la web con un rol del servidor. Un cambio de rol en Discord se refleja en unos minutos.')));
 }
 
+async function adminConvenios(box) {
+  const { agreements } = await api('/api/agreements');
+  let editing = null;
+  const name = h('input', { type: 'text', maxlength: 60, required: true, placeholder: 'Nombre del local' });
+  const desc = h('textarea', { maxlength: 300, rows: 3, placeholder: 'Qué ofrece el convenio (descuento, ventaja…)' });
+  const heading = h('h3', { style: 'margin-bottom:1rem' }, 'Añadir convenio');
+  const cancel = h('button', { class: 'btn ghost', type: 'button', style: 'display:none', onclick: () => { editing = null; name.value = desc.value = ''; heading.textContent = 'Añadir convenio'; cancel.style.display = 'none'; } }, 'Cancelar');
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    if (await act(() => api(editing ? '/api/admin/agreements/' + editing : '/api/admin/agreements', { method: editing ? 'PATCH' : 'POST', body: { name: name.value, description: desc.value } }), 'Convenio guardado')) render();
+  } }, field('Local', name, 'cv-name'), field('Detalle', desc, 'cv-desc'),
+    h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar'), cancel));
+  box.append(h('div', { class: 'split' }, h('div', { class: 'panelbox' }, heading, form),
+    h('div', { class: 'panelbox tablewrap' }, agreements.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Local'), h('th', {}, 'Detalle'), h('th'))),
+      h('tbody', {}, agreements.map((a) => h('tr', {}, h('td', {}, h('b', {}, a.name)), h('td', { class: 'muted' }, a.description || '—'),
+        h('td', {}, h('div', { class: 'row' },
+          h('button', { class: 'btn sm ghost', onclick: () => { editing = a.id; name.value = a.name; desc.value = a.description; heading.textContent = 'Editar convenio'; cancel.style.display = ''; name.focus(); } }, 'Editar'),
+          h('button', { class: 'btn sm ghost', onclick: async () => { if (confirmar(`¿Quitar el convenio con ${a.name}?`) && await act(() => api('/api/admin/agreements/' + a.id, { method: 'DELETE' }), 'Convenio quitado')) render(); } }, 'Eliminar'))))))
+    ) : h('div', { class: 'empty' }, 'Aún no hay convenios.'))));
+}
+
 async function adminDiscord(box) {
   const d = await api('/api/admin/discord');
   const have = Object.keys(d.channels).length;
@@ -246,7 +267,7 @@ async function ticketPanelCard(box, hasBot) {
 }
 
 async function tabAdmin(main) {
-  const subs = [['coches', 'Coches', adminCoches], ['inventario', 'Inventario', adminInventario], ['personas', 'Personas y horas', adminPersonas]];
+  const subs = [['coches', 'Coches', adminCoches], ['inventario', 'Inventario', adminInventario], ['personas', 'Personas y horas', adminPersonas], ['convenios', 'Convenios', adminConvenios]];
   if (user.level >= 5) subs.push(['discord', 'Discord', adminDiscord]);
   const area = h('div');
   const show = async (key) => {

@@ -16,9 +16,15 @@ function renderStatus(d) {
 const lb = leaderboard();
 $('#lb').append(lb);
 
+const PAGE = 10;
+let carsShown = PAGE, allCars = [];
 function renderCars(cars) {
+  allCars = cars;
   // De mejor a peor tiempo; los coches sin tiempo van al final.
   cars = [...cars].sort((a, b) => (a.best_ms ?? Infinity) - (b.best_ms ?? Infinity) || a.name.localeCompare(b.name));
+  const more = cars.length > carsShown;
+  $('#cars-more').hidden = !more;
+  cars = cars.slice(0, carsShown);
   $('#cars').replaceChildren(...(cars.length ? cars.map((c) => {
     const avail = c.quantity - c.broken;
     const src = carImg(c);
@@ -43,6 +49,15 @@ function renderEvents(events) {
         e.location ? h('span', { class: 'muted' }, e.location) : null,
         e.description ? h('p', {}, e.description) : null)))
     : [h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'No hay eventos programados ahora mismo. Vuelve pronto.')]));
+}
+
+$('#cars-more button').addEventListener('click', () => { carsShown += PAGE; renderCars(allCars); });
+
+async function renderConvenios() {
+  const { agreements } = await api('/api/agreements');
+  $('#conv-list').replaceChildren(...(agreements.length ? agreements.map((a) =>
+    h('article', { class: 'conv' }, h('h3', {}, a.name), a.description ? h('p', {}, a.description) : null))
+    : [h('div', { class: 'empty', style: 'grid-column:1/-1' }, 'Todavía no hay convenios con locales. Vuelve pronto.')]));
 }
 
 async function renderTickets() {
@@ -94,6 +109,6 @@ async function loadPublic() {
   session = await me();
   $('#user').replaceChildren(userChip(session.user, session.dev));
   if (new URLSearchParams(location.search).get('error')) history.replaceState(null, '', '/');
-  await Promise.all([loadPublic(), renderTickets()]);
+  await Promise.all([loadPublic(), renderTickets(), renderConvenios().catch(() => {})]);
   setInterval(() => document.hidden || loadPublic().catch(() => {}), 30000);
 })();

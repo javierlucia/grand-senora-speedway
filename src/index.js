@@ -229,16 +229,48 @@ app.get('/api/public', async (c) => {
 // Clasificación. Sin ?car= es la general: el mejor tiempo de cada coche (aunque se repitan pilotos). Con ?car=ID, la de ese coche: mejor tiempo de cada piloto.
 app.get('/api/leaderboard', async (c) => {
   const car = int(c.req.query('car'));
+  const limit = Math.min(Math.max(int(c.req.query('limit')) || 10, 1), 200);
   const rows = car
     ? await all(c.env, `SELECT driver, time_ms, created_at FROM (
           SELECT driver, time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY lower(driver) ORDER BY time_ms, id) AS rn FROM laps WHERE car_id=?
-        ) WHERE rn=1 ORDER BY time_ms LIMIT 25`, car)
+        ) WHERE rn=1 ORDER BY time_ms LIMIT ?`, car, limit + 1)
     : await all(c.env, `SELECT driver, time_ms, created_at, car FROM (
           SELECT l.driver, l.time_ms, l.created_at, c.name AS car, ROW_NUMBER() OVER (PARTITION BY l.car_id ORDER BY l.time_ms, l.id) AS rn
           FROM laps l JOIN cars c ON c.id=l.car_id
-        ) WHERE rn=1 ORDER BY time_ms LIMIT 25`);
+        ) WHERE rn=1 ORDER BY time_ms LIMIT ?`, limit + 1);
   c.header('Cache-Control', 'public, max-age=10');
-  return c.json({ rows });
+  return c.json({ rows: rows.slice(0, limit), more: rows.length > limit });
+});
+
+// ───────────── Convenios ─────────────
+app.get('/api/agreements', async (c) => {
+  c.header('Cache-Control', 'public, max-age=15');
+  return c.json({ agreements: await all(c.env, 'SELECT id,name,description FROM agreements ORDER BY name COLLATE NOCASE') });
+});
+app.post('/api/admin/agreements', needEncargado, async (c) => {
+  const b = await c.req.json();
+  const name = str(b.name, 60), description = str(b.description, 300);
+  if (!name) return c.json({ error: 'Pon el nombre del local' }, 400);
+  if (await one(c.env, 'SELECT 1 x FROM agreements WHERE lower(name)=lower(?)', name)) return c.json({ error: 'Ese local ya tiene convenio' }, 400);
+  await run(c.env, 'INSERT INTO agreements(name,description,created_at) VALUES(?,?,?)', name, description, now());
+  await log(c, 'admin', `🤝 **${c.get('user').display}** ha añadido el convenio con **${name}**.`);
+  return c.json({ ok: true });
+});
+app.patch('/api/admin/agreements/:id', needEncargado, async (c) => {
+  const b = await c.req.json();
+  const name = str(b.name, 60), description = str(b.description, 300);
+  if (!name) return c.json({ error: 'Pon el nombre del local' }, 400);
+  const r = await run(c.env, 'UPDATE agreements SET name=?, description=? WHERE id=?', name, description, c.req.param('id'));
+  if (!r.meta.changes) return c.json({ error: 'No existe' }, 404);
+  await log(c, 'admin', `🤝 **${c.get('user').display}** ha editado el convenio con **${name}**.`);
+  return c.json({ ok: true });
+});
+app.delete('/api/admin/agreements/:id', needEncargado, async (c) => {
+  const a = await one(c.env, 'SELECT name FROM agreements WHERE id=?', c.req.param('id'));
+  if (!a) return c.json({ error: 'No existe' }, 404);
+  await run(c.env, 'DELETE FROM agreements WHERE id=?', c.req.param('id'));
+  await log(c, 'admin', `🤝 **${c.get('user').display}** ha quitado el convenio con **${a.name}**.`);
+  return c.json({ ok: true });
 });
 
 function blobResponse(row, field, typeField) {
