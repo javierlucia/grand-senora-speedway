@@ -5,7 +5,7 @@ Web del circuito: landing pública (tiempos por vuelta, coches libres, eventos, 
 **Stack:** un único Cloudflare Worker (Hono) + D1 (SQLite) + assets estáticos en `public/`. Sin build.
 
 - Producción: https://grand-senora-speedway.grand-senora-speedway.workers.dev
-- Roles (Discord → web): En prácticas < Empleado < Experimentado < Encargado < Jefe. Cualquiera de los 5 ficha, toca inventario, marca coches averiados y registra tiempos. Encargado+ gestiona coches, inventario (catálogo), eventos, ve los registros y cierra turnos. Jefe además cambia roles, ajusta horas y configura los canales de Discord.
+- Roles (Discord → web): En prácticas < Empleado < Experimentado < Encargado < Jefe. Cualquiera de los 5 ficha, toca inventario, marca coches averiados y registra tiempos. Encargado+ gestiona coches, inventario (catálogo), eventos, ve los registros, cierra turnos y ajusta/reinicia horas. Jefe además cambia roles y configura los canales de Discord.
 
 ## Desarrollo local
 ```

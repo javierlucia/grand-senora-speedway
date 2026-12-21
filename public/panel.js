@@ -217,10 +217,10 @@ async function adminPersonas(box) {
       h('td', {}, u.on_duty ? h('span', { class: 'tag' }, 'De turno') : h('span', { class: 'muted' }, '—')),
       h('td', {}, h('div', { class: 'row' },
         u.on_duty ? h('button', { class: 'btn sm ghost', onclick: async () => { if (confirmar(`¿Cerrar el turno de ${u.name}?`) && await act(() => api(`/api/admin/users/${u.id}/endshift`, { method: 'POST' }), 'Turno cerrado')) render(); } }, 'Cerrar turno') : null,
-        jefe ? [
+        [
           h('button', { class: 'btn sm ghost', onclick: () => { const m = parseInt(prompt('Minutos a sumar (negativo para restar)', '30'), 10); if (m) hours(u, { action: 'adjust', minutes: m }, 'Horas ajustadas')(); } }, '± horas'),
           h('button', { class: 'btn sm ghost', onclick: () => { if (confirmar(`¿Reiniciar a 0 las horas de ${u.name}? El historial de fichajes se conserva.`)) hours(u, { action: 'reset' }, 'Horas a 0')(); } }, 'Reiniciar'),
-        ] : null)))))),
+        ])))))),
     h('p', { class: 'muted' }, 'Aparece aquí quien haya entrado alguna vez en la web con un rol del servidor. Un cambio de rol en Discord se refleja en unos minutos.')));
 }
 

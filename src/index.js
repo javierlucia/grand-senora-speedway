@@ -226,7 +226,7 @@ app.get('/api/public', async (c) => {
   return c.json({ open: duty.length > 0, onDuty: duty.map((d) => d.name), cars, board, events });
 });
 
-// Clasificación: mejor tiempo de cada piloto. Sin ?car= es la general (todos los coches); con ?car=ID, la de ese coche.
+// Clasificación. Sin ?car= es la general: el mejor tiempo de cada coche (aunque se repitan pilotos). Con ?car=ID, la de ese coche: mejor tiempo de cada piloto.
 app.get('/api/leaderboard', async (c) => {
   const car = int(c.req.query('car'));
   const rows = car
@@ -234,7 +234,7 @@ app.get('/api/leaderboard', async (c) => {
           SELECT driver, time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY lower(driver) ORDER BY time_ms, id) AS rn FROM laps WHERE car_id=?
         ) WHERE rn=1 ORDER BY time_ms LIMIT 25`, car)
     : await all(c.env, `SELECT driver, time_ms, created_at, car FROM (
-          SELECT l.driver, l.time_ms, l.created_at, c.name AS car, ROW_NUMBER() OVER (PARTITION BY lower(l.driver) ORDER BY l.time_ms, l.id) AS rn
+          SELECT l.driver, l.time_ms, l.created_at, c.name AS car, ROW_NUMBER() OVER (PARTITION BY l.car_id ORDER BY l.time_ms, l.id) AS rn
           FROM laps l JOIN cars c ON c.id=l.car_id
         ) WHERE rn=1 ORDER BY time_ms LIMIT 25`);
   c.header('Cache-Control', 'public, max-age=10');
@@ -804,7 +804,7 @@ app.patch('/api/admin/users/:id', needJefe, async (c) => {
   return c.json({ ok: true });
 });
 
-app.post('/api/admin/users/:id/hours', needJefe, async (c) => {
+app.post('/api/admin/users/:id/hours', needEncargado, async (c) => {
   const b = await c.req.json();
   const u = await one(c.env, 'SELECT id,COALESCE(nick,name,username) n FROM users WHERE id=?', c.req.param('id'));
   if (!u) return c.json({ error: 'No existe' }, 404);

@@ -17,6 +17,8 @@ const lb = leaderboard();
 $('#lb').append(lb);
 
 function renderCars(cars) {
+  // De mejor a peor tiempo; los coches sin tiempo van al final.
+  cars = [...cars].sort((a, b) => (a.best_ms ?? Infinity) - (b.best_ms ?? Infinity) || a.name.localeCompare(b.name));
   $('#cars').replaceChildren(...(cars.length ? cars.map((c) => {
     const avail = c.quantity - c.broken;
     const src = carImg(c);
